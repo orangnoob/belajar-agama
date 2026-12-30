@@ -1,12 +1,9 @@
 package id.orangnoob.ruangilmu
 
 import android.app.Activity
-import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -18,6 +15,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private var pendingExportBytes: ByteArray? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -80,7 +78,7 @@ class MainActivity : Activity() {
                   .then(function(blob) {
                     var reader = new FileReader();
                     reader.onloadend = function() {
-                      AndroidDownload.saveDataUrl(reader.result, link.download || 'ruang-ilmu-export.json');
+                      AndroidDownload.saveDataUrl(reader.result, link.download || 'ruang-ilmu-progres.json');
                     };
                     reader.readAsDataURL(blob);
                   }).catch(function() {});
@@ -99,31 +97,46 @@ class MainActivity : Activity() {
                 val bytes = Base64.decode(encoded, Base64.DEFAULT)
                 val safeName = requestedName.substringAfterLast('/').substringAfterLast('\\')
                     .replace(Regex("[^A-Za-z0-9._-]"), "_")
-                    .ifBlank { "ruang-ilmu-export.json" }
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, safeName)
-                    put(MediaStore.Downloads.MIME_TYPE, "application/json")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI
-                } else {
-                    MediaStore.Files.getContentUri("external")
-                }
-                val item: Uri = contentResolver.insert(collection, values) ?: return
-                contentResolver.openOutputStream(item)?.use { it.write(bytes) }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val ready = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
-                    contentResolver.update(item, ready, null, null)
-                }
+                    .ifBlank { "ruang-ilmu-progres.json" }
+
                 runOnUiThread {
-                    Toast.makeText(this@MainActivity, "Data diekspor ke folder Download", Toast.LENGTH_LONG).show()
+                    pendingExportBytes = bytes
+                    val createDocument = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_TITLE, safeName)
+                    }
+                    try {
+                        startActivityForResult(createDocument, REQUEST_CREATE_EXPORT)
+                    } catch (_: Exception) {
+                        pendingExportBytes = null
+                        Toast.makeText(this@MainActivity, "Tidak dapat membuka pemilih penyimpanan", Toast.LENGTH_LONG).show()
+                    }
                 }
             } catch (_: Exception) {
                 runOnUiThread {
-                    Toast.makeText(this@MainActivity, "Gagal menyimpan file ekspor", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Gagal menyiapkan file ekspor", Toast.LENGTH_LONG).show()
                 }
             }
+        }
+    }
+
+    @Deprecated("Deprecated API retained for compatibility with minSdk 23")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_CREATE_EXPORT) return
+
+        val bytes = pendingExportBytes
+        pendingExportBytes = null
+        val destination: Uri? = if (resultCode == RESULT_OK) data?.data else null
+        if (bytes == null || destination == null) return
+
+        try {
+            contentResolver.openOutputStream(destination, "w")?.use { it.write(bytes) }
+                ?: throw IllegalStateException("Unable to open destination")
+            Toast.makeText(this, "Progres berhasil diekspor", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Gagal menyimpan file ekspor", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -143,5 +156,9 @@ class MainActivity : Activity() {
             webView.destroy()
         }
         super.onDestroy()
+    }
+
+    companion object {
+        private const val REQUEST_CREATE_EXPORT = 7101
     }
 }
