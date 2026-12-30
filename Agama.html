@@ -1314,6 +1314,13 @@ function finishQuiz(){
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-action]');if(!t)return;
   const a=t.dataset.action;
+  if(!['quick-sheet','sheet-close'].includes(a)){
+    const sheet=el('mobile-sheet');
+    if(sheet&&sheet.classList.contains('open')){
+      sheet.classList.remove('open');sheet.setAttribute('aria-hidden','true');
+      const fab=document.querySelector('.mobile-fab');if(fab)fab.setAttribute('aria-expanded','false');
+    }
+  }
   switch(a){
     case 'quick-sheet':{
       const sheet=el('mobile-sheet'),fab=document.querySelector('.mobile-fab');
