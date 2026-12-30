@@ -14,6 +14,9 @@ android {
     }
     buildTypes {
         release {
+            // Installable release signing for preview distribution.
+            // Replace with a private production keystore before Play Store publication.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
