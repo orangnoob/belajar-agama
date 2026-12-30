@@ -1,28 +1,38 @@
-name: Android CI
+name: Ruang Ilmu Android CI and Release
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+    tags:
+      - 'v*'
   pull_request:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: ruang-ilmu-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Build debug APK
+    name: Build Ruang Ilmu APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+
     steps:
-      - name: Checkout
+      - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -32,30 +42,56 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: "8.9"
+
+      - name: Set app version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            VERSION_NAME="0.1.0"
+          fi
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "APK_NAME=Ruang-Ilmu-$VERSION_NAME.apk" >> "$GITHUB_ENV"
+          else
+            echo "APK_NAME=Ruang-Ilmu-$VERSION_NAME-preview-$GITHUB_RUN_NUMBER.apk" >> "$GITHUB_ENV"
+          fi
 
       - name: Verify original website asset is unchanged
         run: cmp Agama.html app/src/main/assets/Agama.html
 
       - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle --no-daemon clean assembleDebug -PVERSION_NAME="$VERSION_NAME" -PVERSION_CODE="$VERSION_CODE"
 
-      - name: Upload debug APK artifact
+      - name: Verify and name APK
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          cp "$APK" "$APK_NAME"
+          sha256sum "$APK_NAME"
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ruang-ilmu-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Ruang-Ilmu-${{ env.VERSION_NAME }}-APK
+          path: ${{ env.APK_NAME }}
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
-      - name: Create GitHub Release
-        if: github.event_name != 'pull_request'
+      - name: Publish versioned GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Ruang Ilmu Android v1.0.${{ github.run_number }}
+          tag_name: v${{ env.VERSION_NAME }}
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
-          files: app/build/outputs/apk/debug/app-debug.apk
-          fail_on_unmatched_files: true
+          name: Ruang Ilmu ${{ env.VERSION_NAME }}
+          prerelease: false
           make_latest: true
+          generate_release_notes: true
+          files: ${{ env.APK_NAME }}
